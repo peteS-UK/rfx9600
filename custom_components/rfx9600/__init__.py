@@ -15,6 +15,10 @@ from .const import (
     CONF_DURATION_MS,
     CONF_PARITY,
     CONF_PORT,
+    CONF_POWER_SENSE_1,
+    CONF_POWER_SENSE_2,
+    CONF_POWER_SENSE_3,
+    CONF_POWER_SENSE_4,
     CONF_RELAY_1,
     CONF_RELAY_2,
     CONF_RELAY_3,
@@ -28,7 +32,7 @@ from .rfx9600 import RFX9600
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SWITCH]
+PLATFORMS = [Platform.SWITCH, Platform.BINARY_SENSOR]
 
 RS232_SERVICE_SCHEMA = probatio.Schema(
     {
@@ -68,16 +72,27 @@ async def async_setup_entry(
 ) -> bool:
     """Set up platform from a ConfigEntry."""
     hass.data.setdefault(DOMAIN, {})
-    hass_data = dict(entry.data)
+    hass_data = {**entry.data, **entry.options}
 
     rfx9600 = RFX9600(hass_data[CONF_HOST], hass_data[CONF_NAME])
 
     # await rfx9600.async_udp_connect()
 
-    rfx9600._port_name.append(hass_data[CONF_RELAY_1])
-    rfx9600._port_name.append(hass_data[CONF_RELAY_2])
-    rfx9600._port_name.append(hass_data[CONF_RELAY_3])
-    rfx9600._port_name.append(hass_data[CONF_RELAY_4])
+    for key, default in (
+        (CONF_RELAY_1, "Relay 1"),
+        (CONF_RELAY_2, "Relay 2"),
+        (CONF_RELAY_3, "Relay 3"),
+        (CONF_RELAY_4, "Relay 4"),
+    ):
+        rfx9600._port_name.append(hass_data.get(key, default))
+
+    for index, key in enumerate(
+        (CONF_POWER_SENSE_1, CONF_POWER_SENSE_2, CONF_POWER_SENSE_3, CONF_POWER_SENSE_4),
+        1,
+    ):
+        rfx9600._power_sense_name.append(hass_data.get(key, f"Power sense {index}"))
+
+    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
 
     hass_data["rfx9600"] = rfx9600
 
@@ -94,6 +109,12 @@ async def async_setup_entry(
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     return True
+
+
+async def _async_update_listener(
+    hass: core.HomeAssistant, entry: config_entries.ConfigEntry
+) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
 
 
 def _build_send_rs232_service_handler(hass: core.HomeAssistant):
