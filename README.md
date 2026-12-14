@@ -6,9 +6,9 @@
 [![version](https://img.shields.io/github/v/release/peteS-UK/rfx9600)](#)
 
 
-This custom component implements a device and 4 switch entities for Home Assistant to allow for control of the relays .  
+This custom component implements a device with 4 relay switches and 4 read-only power-sense binary sensors for Home Assistant. 
 
-The integration is a Local Polling integration but polling is only every 240 seconds, since the device state being changed frequently outside of Home Assistant seems unlikely.
+The integration is a Local Polling integration but polling is only every 240 seconds for the relays states, since the device state being changed frequently outside of Home Assistant seems unlikely.  The power sense inputs are polled every 60 seconds by default, and this may be set during installation or later through the options.
 
 ## Installation with Marketplace
 
@@ -36,7 +36,7 @@ instance.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://m
 
 ## Configuration
 
-You can select the IP address and name of the RFX.  You can also optionally name the relays, or leave them as their default values.
+You can select the IP address and name of the RFX.  You can also optionally name the relays and power sense inputs, or leave them as their default values.
 
 ## RS232 service
 

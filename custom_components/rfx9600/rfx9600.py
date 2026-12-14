@@ -22,6 +22,10 @@ RELAY_QUERY = bytearray(
     b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x65\x00\x00\x05\x00\x00\x00\x00"
 )
 
+POWER_SENSE_QUERY = bytearray(
+    b"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x60\x00\x00\x05\x00\x00\x00\x00"
+)
+
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -31,9 +35,10 @@ class RFX9600:
         self._name = name
         self._port = 65442
         self._port_name = []
+        self._power_sense_name = []
         self.state = {port: False for port in range(1, 5)}
+        self.power_sense_state = {port: None for port in range(1, 5)}
         self._seq = 0
-        self._resp = None
 
     def _next_sequence(self):
         if self._seq == 16777215:
@@ -102,25 +107,43 @@ class RFX9600:
         await self._async_send_command(bytes(command), port_number, self._seq)
 
     async def async_update(self, port_number):
-        command = RELAY_QUERY
+        state = await self._async_query_state(RELAY_QUERY, port_number)
+        if state is not None:
+            self.state[port_number] = state
+
+    async def async_update_power_sense(self, port_number):
+        state = await self._async_query_state(POWER_SENSE_QUERY, port_number)
+        if state is not None:
+            self.power_sense_state[port_number] = state
+
+    async def _async_query_state(self, query, port_number):
+        command = bytearray(query)
         command[-4] = port_number - 1
 
         self._next_sequence()
 
-        _LOGGER.debug("Calling update for relay_%d with seq %d", port_number, self._seq)
+        _LOGGER.debug(
+            "Querying command %02x for port %d with seq %d",
+            command[12],
+            port_number,
+            self._seq,
+        )
 
         self._set_sequence(command)
 
-        self._resp = None
-        await self._async_send_command(bytes(command), port_number, self._seq, True)
-
-        if self._resp:
-            if self._resp[12] == 0:
-                _LOGGER.debug("Setting state to False for port number %d", port_number)
-                self.state[port_number] = False
-            if self._resp[12] == 1:
-                _LOGGER.debug("Setting state to True for port number %d", port_number)
-                self.state[port_number] = True
+        response = await self._async_send_command(
+            bytes(command), port_number, self._seq, True
+        )
+        if response is None:
+            return None
+        if len(response) <= 12 or response[12] not in (0, 1):
+            _LOGGER.warning(
+                "Invalid query response for command %02x, port %d",
+                command[12],
+                port_number,
+            )
+            return None
+        return bool(response[12])
 
     async def async_send_rs232(
         self,
@@ -221,17 +244,18 @@ class RFX9600:
                     _resp, _remote_addr = await asyncio.wait_for(
                         _stream.recv(), timeout=0.2
                     )
-                except Exception:
-                    _LOGGER.debug(
-                        "No query response received for port %d, seq %d",
+                except (TimeoutError, OSError) as err:
+                    _LOGGER.warning(
+                        "No query response received for port %d, seq %d: %s",
                         port_number,
                         _seq,
+                        err,
                     )
-                    self._resp = None
                     return
 
                 if (
-                    _resp[0] == command[0]
+                    len(_resp) >= 4
+                    and _resp[0] == command[0]
                     and _resp[1] == command[1]
                     and _resp[2] == command[2]
                     and _resp[3] == 64
@@ -241,6 +265,11 @@ class RFX9600:
                         port_number,
                         _seq,
                     )
-                    self._resp = _resp
+                    return _resp
+                _LOGGER.warning(
+                    "Invalid query response header for port %d, seq %d",
+                    port_number,
+                    _seq,
+                )
         finally:
             await self.async_udp_disconnect(_stream)
